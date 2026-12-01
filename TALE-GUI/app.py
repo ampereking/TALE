@@ -4180,10 +4180,28 @@ class HelpDialog(QDialog):
         lbl.setWordWrap(True)
         lbl.setStyleSheet("font-size:15px; line-height:165%;")
         lbl.setTextFormat(Qt.TextFormat.RichText)
+        content = QWidget()
+        v = QVBoxLayout(content)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(lbl)
+        # 支持作者：支付宝收款码（打包资源；源码运行回退到仓库 docs/）
+        img_path = _res("BMC.jpg")
+        if not img_path.exists():
+            alt = Path(__file__).resolve().parent.parent / "docs" / "BMC.jpg"
+            if alt.exists():
+                img_path = alt
+        if img_path.exists():
+            pm = QPixmap(str(img_path))
+            if not pm.isNull():
+                img = QLabel()
+                img.setPixmap(pm.scaledToWidth(
+                    180, Qt.TransformationMode.SmoothTransformation))
+                img.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+                v.addWidget(img)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setWidget(lbl)
+        scroll.setWidget(content)
         lay.addWidget(scroll, 1)
         b = QPushButton("关闭")
         b.setFixedWidth(120)

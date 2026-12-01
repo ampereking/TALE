@@ -5,7 +5,7 @@ a = Analysis(
     ['app.py'],
     pathex=['engine'],
     binaries=[],
-    datas=[('tale_logo.png', '.')],
+    datas=[('tale_logo.png', '.'), ('BMC.jpg', '.')],
     hiddenimports=['tale_proto'],
     hookspath=[],
     hooksconfig={},
