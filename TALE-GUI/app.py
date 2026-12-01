@@ -34,11 +34,12 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QIODevice, QObject, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QObject, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QDialog, QDoubleSpinBox, QFileDialog,
-    QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QListWidget,
     QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
     QPushButton, QScrollArea, QSizePolicy, QSpinBox, QStackedWidget,
     QVBoxLayout, QWidget,
@@ -2751,7 +2752,11 @@ class SceneRulesPage(QWidget):
         self.scenario = QPlainTextEdit(cfg.get("scenario", ""))
         self.scenario.setPlaceholderText(
             "例如：凛冬，大雪封山。山神庙改了客栈，名「听雪居」。传闻庙后的枯井里沉着前朝赈灾银锭……")
-        self.scenario.setMinimumHeight(66)    # 约 3 行即可，页面不足时整体滚动
+        # 固定为 3 行高度，超出内容在框内滚动（页面整体仍可滚动）
+        fm = self.scenario.fontMetrics()
+        doc_margin = self.scenario.document().documentMargin()
+        frame = self.scenario.frameWidth()
+        self.scenario.setFixedHeight(int(fm.lineSpacing() * 3 + doc_margin * 2 + frame * 2 + 4))
         lay.addWidget(self.scenario)
 
         r_lbl = QLabel("内容分级")
@@ -2806,6 +2811,8 @@ class SceneRulesPage(QWidget):
         self.player_timeout_spin.setRange(0, 600)
         self.player_timeout_spin.setSuffix(" 秒")
         self.player_timeout_spin.setValue(int(cfg.get("player_timeout", 30)))
+        # 滚轮不直接调节：必须先用鼠标点选（获得焦点）后滚轮才生效，避免页面滚动时误改
+        self.player_timeout_spin.installEventFilter(self)
         lay.addWidget(self.player_timeout_spin)
 
         z_lbl = QLabel("场景分区")
@@ -2826,16 +2833,20 @@ class SceneRulesPage(QWidget):
         self._zones = list(cfg.get("zones", []))
         self._refresh_zones()
 
-        num_grid = QHBoxLayout()
-        num_grid.setSpacing(20)
+        num_grid = QGridLayout()
+        num_grid.setHorizontalSpacing(20)
+        num_grid.setVerticalSpacing(6)
         self.spins = {}
         self._round_lbls = {}
-        for key, label, lo, hi, old_key, dft in (
+        for col, (key, label, lo, hi, old_key, dft) in enumerate((
             ("max_rounds", "目标轮数", 10, 1000, None, 200),
             ("stagnation_pct", "停滞阈值", 2, 50, "stagnation", 12),
             ("pressure_pct", "压力间隔", 5, 100, "pressure", 25),
             ("heartbeat_pct", "心跳间隔", 1, 25, "heartbeat", 4),
-        ):
+        )):
+            lbl = QLabel(label)
+            lbl.setStyleSheet(f"color:{C['dim']}; font-size:13.5px;")
+            num_grid.addWidget(lbl, 0, col)   # 标签同一行 → 高度一致
             sp = QSpinBox()
             sp.setRange(lo, hi)
             sp.setValue(int(cfg.get(key)) if cfg.get(key) else
@@ -2843,9 +2854,24 @@ class SceneRulesPage(QWidget):
             if old_key:
                 sp.setSuffix(" %")
             sp.setFixedWidth(110)      # 四个调节框统一固定宽度（与目标轮数一致）
-            num_grid.addWidget(self._spin_box(label, sp, key))
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(8)
+            row.addWidget(sp)
+            if key and key.endswith("_pct"):
+                conv = QLabel("≈ 每 – 轮")
+                conv.setStyleSheet(f"color:{C['primary']}; font-size:12px;")
+                conv.setWordWrap(True)
+                # 心跳说明最长，宽度加倍，保证两行内显示完
+                conv.setFixedWidth(320 if key == "heartbeat_pct" else 140)
+                row.addWidget(conv)
+                self._round_lbls[key] = conv
+            row.addStretch(1)
+            rw = QWidget()
+            rw.setLayout(row)
+            num_grid.addWidget(rw, 1, col)    # 调节行同一行 → 高度一致
             self.spins[key] = sp
-        num_grid.addStretch(1)
+        num_grid.setColumnStretch(4, 1)
         lay.addLayout(num_grid)
 
         # 折算轮数标签：随百分数 / 目标轮数实时刷新（心跳另受在场人数约束）
@@ -2931,6 +2957,14 @@ class SceneRulesPage(QWidget):
         if hasattr(self, "spins"):
             self._upd_round_lbls()
 
+    def eventFilter(self, obj, event):
+        # 玩家回合等待 spinbox：无焦点时吞掉滚轮事件（页面滚动常误改数值）
+        if obj is getattr(self, "player_timeout_spin", None) \
+                and event.type() == QEvent.Type.Wheel \
+                and not self.player_timeout_spin.hasFocus():
+            return True
+        return super().eventFilter(obj, event)
+
     def _upd_round_lbls(self):
         """刷新三个百分数参数的「≈ N 轮」折算显示（心跳另受在场人数约束）。"""
         if not hasattr(self, "_round_lbls"):
@@ -2940,40 +2974,10 @@ class SceneRulesPage(QWidget):
         for k, lbl in self._round_lbls.items():
             n = max(2, round(m * self.spins[k].value() / 100))
             if k == "heartbeat_pct" and cast >= 2:
-                n = min(n, cast)
-                lbl.setText(f"≈ 每 {n} 轮（在场 {cast} 人，按饥饿周期取密）")
+                capped = min(n, cast)
+                lbl.setText(f"≈ 每 {n} 轮（在场 {cast} 人，取密至每 {capped} 轮）")
             else:
                 lbl.setText(f"≈ 每 {n} 轮")
-
-    def _spin_box(self, label, sp, key=None):
-        w = QVBoxLayout()
-        w.setContentsMargins(0, 0, 0, 0)
-        w.setSpacing(4)
-        lbl = QLabel(label)
-        lbl.setStyleSheet(f"color:{C['dim']}; font-size:13.5px;")
-        w.addWidget(lbl)
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
-        row.addWidget(sp)
-        if key and key.endswith("_pct"):
-            conv = QLabel("≈ 每 – 轮")
-            conv.setStyleSheet(f"color:{C['primary']}; font-size:12px;")
-            conv.setWordWrap(True)
-            row.addWidget(conv, 1)
-            self._round_lbls[key] = conv
-        row.addStretch(1)
-        w.addWidget(self._spin_row_widget(row))
-        box = QWidget()
-        box.setFixedWidth(260)   # 四项容器等宽
-        box.setLayout(w)
-        return box
-
-    @staticmethod
-    def _spin_row_widget(row):
-        r = QWidget()
-        r.setLayout(row)
-        return r
 
     def _add_zone(self):
         name = self.zone_edit.text().strip()
