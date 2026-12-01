@@ -232,17 +232,27 @@ def chat_completion(cfg, prompt, system=None, temperature=0.6, timeout=120):
 
 
 def web_search(query, limit=6):
-    """DuckDuckGo HTML 检索，返回摘要列表。失败抛异常。"""
-    url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query)
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
-    html = urllib.request.urlopen(req, timeout=12).read().decode("utf-8", "ignore")
-    snippets = re.findall(r'class="result__snippet"[^>]*>(.*?)</a>', html, re.S)
+    """必应 HTML 检索（国内可直连），返回摘要列表。失败抛异常。"""
+    import html as html_mod
+    url = "https://www.bing.com/search?q=" + urllib.parse.quote(query)
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                      "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"})
+    page = urllib.request.urlopen(req, timeout=12).read().decode("utf-8", "ignore")
     out = []
-    for s in snippets:
-        s = re.sub(r"<[^>]+>", "", s).strip()
-        s = re.sub(r"\s+", " ", s)
+    for block in re.findall(r'<li class="b_algo".*?</li>', page, re.S):
+        m = re.search(r"<p[^>]*>(.*?)</p>", block, re.S)
+        if not m:
+            continue
+        s = html_mod.unescape(re.sub(r"<[^>]+>", "", m.group(1)))
+        s = re.sub(r"\s+", " ", s).strip()
+        for suf in ("…阅读更多", "阅读更多"):
+            if s.endswith(suf):
+                s = s[: -len(suf)].strip()
         if s:
             out.append(s)
+    if not out:
+        raise ValueError("未获取到搜索结果摘要")
     return out[:limit]
 
 
@@ -273,7 +283,7 @@ def search_persona(cfg, work, name, extra):
     results = []
     searched = False
     try:
-        results = web_search(f"{work} {name} 角色 人设 介绍")
+        results = web_search(f'"{name}" {work} 角色 人设 介绍')
         searched = bool(results)
     except Exception:
         searched = False
@@ -3230,7 +3240,7 @@ class CharacterEditDialog(QDialog):
 
 
 class PersonaSearchDialog(QDialog):
-    """联网搜索人设：DuckDuckGo 检索 + LLM 生成；搜索失败自动降级为模型知识。"""
+    """联网搜索人设：必应检索 + LLM 生成；搜索失败自动降级为模型知识。"""
 
     def __init__(self, cfg, ch, parent=None):
         super().__init__(parent)
