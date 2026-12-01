@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>桌上剧团 TALE</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">TALE</span>
+    <span class="brand-cn">桌上剧团</span>
+    <span class="brand-full">Tabletop AI Live Ensemble</span>
+  </div>
+  <div id="top-status" class="top-status"></div>
+</header>
+
+<!-- ================= 开局表单 ================= -->
+<section id="setup-view" class="view">
+  <h2>开新一局</h2>
+
+  <details class="prog-settings" id="prog-settings">
+    <summary>⚙ 程序设置（LLM 服务 · 内容边界 · 保存与载入）</summary>
+
+    <fieldset>
+      <legend>LLM 服务（OpenAI 兼容接口）</legend>
+      <div class="grid2">
+        <label>接口地址
+          <input id="cfg-base-url" type="text" value="http://127.0.0.1:11434/v1">
+        </label>
+        <label>API Key（本地服务通常随意）
+          <input id="cfg-api-key" type="text" placeholder="ollama">
+        </label>
+        <label>主模型（角色 / 导演 / 结局）
+          <input id="cfg-model" type="text" value="Qwen3.8-27B">
+        </label>
+        <label>辅助模型（摘要 / 心跳，留空 = 同主模型）
+          <input id="cfg-aux-model" type="text" placeholder="">
+        </label>
+        <label>温度 <span id="temp-val" class="dim">0.8</span>
+          <input id="cfg-temperature" type="range" min="0" max="1.5" step="0.05" value="0.8">
+        </label>
+        <label>结构化输出（vLLM guided_json）
+          <select id="cfg-guided">
+            <option value="true" selected>开启（推荐，vLLM）</option>
+            <option value="false">关闭</option>
+          </select>
+        </label>
+        <label>上下文窗口（token 估算基数）
+          <input id="cfg-context-window" type="number" value="8192" min="1024" step="1024">
+        </label>
+        <label>上下文预算：场景事件 %
+          <input id="cfg-ctx-scene" type="number" value="60" min="10" max="80">
+        </label>
+        <label>人设与记忆 %（其余为输出余量）
+          <input id="cfg-ctx-profile" type="number" value="20" min="10" max="80">
+        </label>
+        <label class="wide dim" style="margin-top:22px">
+          感知事件按预算从最旧一侧截断（保留最新）；人设卡与目标意图永不被截断，只有滚动摘要超预算时才截断。
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>内容边界（新对局的默认分级）</legend>
+      <div class="grid2">
+        <label>默认分级
+          <select id="cfg-default-rating">
+            <option>全年龄向</option>
+            <option selected>U12</option>
+            <option>U18</option>
+          </select>
+        </label>
+        <label class="wide dim" style="margin-top:22px">
+          全年龄向：完全无暴力；U12：轻度冲突、无成人内容；U18：完整冲突与黑暗主题。
+          分级会注入所有角色与导演的提示词，非 U18 下违规动作会被程序改写。
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>保存与载入</legend>
+      <div class="row-btns">
+        <button id="btn-save-prog" type="button">💾 保存程序设置（浏览器）</button>
+        <button id="btn-load-prog" type="button" class="ghost">📂 载入程序设置</button>
+        <button id="btn-reset-prog" type="button" class="ghost">↺ 恢复默认</button>
+      </div>
+      <p class="dim">程序设置保存在本浏览器中，载入后自动填充上方各项。</p>
+    </fieldset>
+  </details>
+
+  <fieldset>
+    <legend>初始背景设定</legend>
+    <label>场景描述
+      <textarea id="cfg-scene" rows="3" placeholder="时间、地点、氛围、在场人物……"></textarea>
+    </label>
+    <div class="grid2">
+      <label>全局目标 / 悬念（可留空）
+        <input id="cfg-scene-goal" type="text" placeholder="例如：这桩买卖要么成交，要么有人离开">
+      </label>
+      <label>内容分级
+        <select id="cfg-rating">
+          <option selected>全年龄向</option>
+          <option>U12</option>
+          <option>U18</option>
+        </select>
+      </label>
+      <label class="wide">场景分区（逗号分隔，可留空 = 单空间；分区后角色可移动，跨区事件互不可闻，支持低语）
+        <input id="cfg-locations" type="text" placeholder="大堂, 后厨, 客房, 后院">
+      </label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>进程设置</legend>
+    <div class="grid2">
+      <label>最大轮数（兜底限制）
+        <input id="cfg-max-rounds" type="number" min="2" max="200" value="50">
+      </label>
+      <label>目标停滞阈值（轮）<span id="stall-val" class="dim"></span>
+        <input id="cfg-goal-pressure" type="number" min="2" max="30" value="10">
+      </label>
+      <label class="wide dim">
+        全局目标连续无进展达到阈值后，导演会强制摊牌或落幕；阈值默认随最大轮数联动（轮数 ÷ 5，3–10）。
+      </label>
+      <label class="wide">导演选角权重（0–5；总分 = 意图×w1 + 情绪×w2 + 在场×w3 + 未言时长×w4 − 过密惩罚×w5）
+        <span class="w-row">
+          <span>意图 <input id="cfg-w-intent" type="number" min="0" max="5" step="0.1" value="1"></span>
+          <span>情绪 <input id="cfg-w-emotion" type="number" min="0" max="5" step="0.1" value="1"></span>
+          <span>在场 <input id="cfg-w-presence" type="number" min="0" max="5" step="0.1" value="1"></span>
+          <span>未言 <input id="cfg-w-silence" type="number" min="0" max="5" step="0.1" value="1"></span>
+          <span>过密 <input id="cfg-w-recency" type="number" min="0" max="5" step="0.1" value="1"></span>
+        </span>
+      </label>
+      <label class="wide dim" style="margin-top:0">
+        导演每轮为每个角色打 0–10 分，程序按上表加权仲裁话筒归属；env / 落幕裁定不被权重推翻。
+      </label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>初始人物设定（2 ~ 6 个）</legend>
+    <div class="row-btns">
+      <button id="btn-load-sample" type="button" class="ghost">📜 载入「雨夜当铺」示例</button>
+      <button id="btn-load-file" type="button" class="ghost">📂 从文件载入模组</button>
+      <input id="file-module" type="file" accept=".json" style="display:none">
+    </div>
+    <div id="char-list"></div>
+    <button id="btn-add-char" type="button" class="ghost">＋ 手动添加角色</button>
+    <label class="mt">你扮演的角色（留空 = 仅作为环境）
+      <select id="cfg-player-role"><option value="">—— 仅作为环境 ——</option></select>
+    </label>
+  </fieldset>
+
+  <fieldset>
+    <legend>保存当前设定为模组</legend>
+    <div class="row-btns">
+      <input id="cfg-module-name" type="text" placeholder="模组名称（如：雨夜当铺）" style="flex:1">
+      <button id="btn-save-module" type="button">💾 保存模组到服务器</button>
+    </div>
+    <p id="module-msg" class="dim"></p>
+  </fieldset>
+
+  <fieldset>
+    <legend>载入存档，续玩未完成的对局</legend>
+    <div class="row-btns">
+      <select id="sel-save" style="flex:1"><option value="">（无存档）</option></select>
+      <button id="btn-load-save" type="button">▶ 读档续玩</button>
+      <button id="btn-refresh-saves" type="button" class="ghost">↺ 刷新</button>
+    </div>
+    <p id="save-msg" class="dim">对局暂停菜单里可随时「保存本局」，存档含完整事件流与角色档案。</p>
+  </fieldset>
+
+  <label class="wide" style="margin-bottom:12px">
+    <input id="cfg-mock" type="checkbox"> 演示模式（不接模型，随机输出，用于测试界面）
+  </label>
+
+  <details class="prog-settings" id="token-history-box">
+    <summary>📈 Token 统计（历史对局，每局落幕自动保存到 data/token_stats.jsonl）</summary>
+    <div class="token-box">
+      <div id="token-summary" class="dim"></div>
+      <table class="token-table">
+        <thead>
+          <tr><th>时间</th><th>主模型</th><th>轮数</th><th>调用</th><th>prompt</th><th>completion</th><th>合计</th></tr>
+        </thead>
+        <tbody id="token-tbody"></tbody>
+      </table>
+    </div>
+  </details>
+
+  <button id="btn-start" class="primary">开幕 ▶</button>
+  <p id="setup-error" class="error"></p>
+</section>
+
+<!-- ================= 对局视图 ================= -->
+<section id="game-view" class="view hidden">
+  <div class="game-layout">
+    <aside class="sidebar">
+      <div class="card">
+        <h3>场景</h3>
+        <p id="side-scene" class="scene-text"></p>
+        <p id="side-scene-goal" class="dim"></p>
+        <p id="side-rating" class="dim"></p>
+        <p id="side-round" class="dim"></p>
+      </div>
+      <div class="card">
+        <h3>角色</h3>
+        <div id="side-chars"></div>
+      </div>
+      <div class="card">
+        <h3>运行统计</h3>
+        <div id="side-stats" class="dim"></div>
+        <label class="mt" style="margin-bottom:0">
+          <input id="toggle-inner" type="checkbox" checked> 显示角色内心独白
+        </label>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <div id="event-stream" class="event-stream"></div>
+
+      <div id="ended-panel" class="ended-panel hidden">
+        <h3>落幕</h3>
+        <p id="ended-reason" class="dim"></p>
+        <p id="epilogue" class="epilogue"></p>
+        <div class="row-btns">
+          <button id="btn-export-story" type="button">📤 导出故事（Markdown）</button>
+          <button id="btn-again" class="primary" onclick="location.reload()">再开一局</button>
+        </div>
+      </div>
+
+      <div id="input-bar" class="input-bar"></div>
+    </div>
+  </div>
+</section>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

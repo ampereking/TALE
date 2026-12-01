@@ -1,0 +1,47 @@
+# ============================================================
+# TALE 开源仓库 .gitignore
+# 约定：下划线开头的散文件（_xxx.py / _xxx.png）为本地开发
+# 草稿与截图，一律不进仓库；要开源某个脚本时改名去掉下划线。
+# ============================================================
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ---------- PyInstaller 打包产物 ----------
+build/
+dist/
+*.spec.bak
+
+# ---------- 本地运行数据 / 私人内容（绝不提交） ----------
+TALE-GUI/config.json
+TALE-GUI/saves/
+TALE-GUI/剧集/
+TALE-GUI/模组/
+TALE-GUI/测试日志/
+saves/
+角色库/
+*.talescene.json
+想法.txt
+
+# ---------- 设计稿与发布产物 ----------
+TALE-UI/
+releases/
+
+# ---------- 旧 web 版运行期数据 ----------
+gui/data/
+
+# ---------- 日志与临时文件 ----------
+*.log
+*_log.txt
+_*.py
+_*.png
+src_backup_*
+.DS_Store
+Thumbs.db
+
+# ---------- 保留示例配置 ----------
+!config.example.json
