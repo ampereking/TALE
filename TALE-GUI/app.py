@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-桌上剧团 TALE · v0.4.2
+桌上剧团 TALE · v0.5.0
 PySide6 原生窗口（无浏览器、无后台服务），接入 v0.3 导演引擎可开真局。
 - 主菜单：开演（设置向导）/ 观看回放（本地全部回放）/ 载入存档 /
   设置 / 玩法说明 / 退出游戏
@@ -88,6 +88,7 @@ except Exception:
     eng = None  # 引擎缺失时 GUI 仍可浏览回放
 
 ENG_RATING = {"全年龄": "全年龄向", "U12": "U12", "U18": "U18"}
+APP_VERSION = "0.5.0"
 
 FALLBACK = {
     "title": "雪夜听雪居", "round": 87, "max_round": 200,
@@ -4310,7 +4311,7 @@ class LaunchScreen(QWidget):
                        "<span style='color:%s; font-size:15px;'>  TALE</span>" % (FONT_SERIF, C["dim"]))
         top.addWidget(brand)
         top.addStretch(1)
-        ver = QLabel("v0.5.0 · 本地运行 · 不依赖浏览器")
+        ver = QLabel(f"v{APP_VERSION} · 本地运行 · 不依赖浏览器")
         ver.setStyleSheet(f"color:{C['dim']}; font-size:13px;")
         top.addWidget(ver)
         lay.addLayout(top)
@@ -4411,7 +4412,7 @@ class LaunchScreen(QWidget):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("桌上剧团 TALE · v0.4.2")
+        self.setWindowTitle(f"桌上剧团 TALE · v{APP_VERSION}")
         self.resize(1600, 1000)
         self.setMinimumSize(1280, 800)
         self.data = load_game()

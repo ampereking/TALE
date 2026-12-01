@@ -17,6 +17,18 @@
 - **玩家随时介入**：暂停进程、以角色身份发言、或直接设置环境变动，剧情接着新状态继续。
 - **完整对局体验**：开演向导、回合推进、终局复盘、回放观看、存档载入，单局可跑数百轮。
 
+## 实机演示
+
+以下截图来自真实对局「雪夜听雪居」（本地 Qwen 27B 模型驱动，演示模组见 [examples](examples/雪夜听雪居.talemodule.json)）：
+
+| 主菜单 | 场景与规则设置 |
+| --- | --- |
+| ![主菜单](docs/screenshots/01-home.png) | ![场景规则](docs/screenshots/02-scene-setup.png) |
+
+| 多角色自主演绎（第 5 轮） | 玩家插入环境变动后（第 7 轮） |
+| --- | --- |
+| ![对局画面](docs/screenshots/03-game-round5.png) | ![环境变动](docs/screenshots/04-env-change.png) |
+
 ## 快速开始
 
 ### 方式一：下载发布版（Windows）
