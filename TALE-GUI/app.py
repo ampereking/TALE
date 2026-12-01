@@ -25,6 +25,7 @@ import json
 import re
 import shutil
 import socket
+import ssl              # 显式导入：PyInstaller 需静态看到 ssl，否则冻结 exe 中 https 请求报 unknown url type
 import sys
 import threading
 import time
@@ -231,29 +232,53 @@ def chat_completion(cfg, prompt, system=None, temperature=0.6, timeout=120):
     return resp["choices"][0]["message"]["content"]
 
 
-def web_search(query, limit=6):
-    """必应 HTML 检索（国内可直连），返回摘要列表。失败抛异常。"""
-    import html as html_mod
-    url = "https://www.bing.com/search?q=" + urllib.parse.quote(query)
+def _fetch(url, timeout=15):
     req = urllib.request.Request(url, headers={
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"})
-    page = urllib.request.urlopen(req, timeout=12).read().decode("utf-8", "ignore")
-    out = []
-    for block in re.findall(r'<li class="b_algo".*?</li>', page, re.S):
-        m = re.search(r"<p[^>]*>(.*?)</p>", block, re.S)
-        if not m:
-            continue
-        s = html_mod.unescape(re.sub(r"<[^>]+>", "", m.group(1)))
-        s = re.sub(r"\s+", " ", s).strip()
-        for suf in ("…阅读更多", "阅读更多"):
-            if s.endswith(suf):
-                s = s[: -len(suf)].strip()
-        if s:
-            out.append(s)
-    if not out:
-        raise ValueError("未获取到搜索结果摘要")
-    return out[:limit]
+    return urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "ignore")
+
+
+def _clean_snip(s):
+    import html as html_mod
+    s = html_mod.unescape(re.sub(r"<[^>]+>", "", s))
+    s = re.sub(r"\s+", " ", s).strip()
+    for suf in ("…阅读更多", "阅读更多", "…"):
+        if s.endswith(suf):
+            s = s[: -len(suf)].strip()
+    return s
+
+
+def web_search(query, limit=6):
+    """多引擎 HTML 检索（360 优先、必应兜底），返回摘要列表；全部失败才抛异常。"""
+    q = urllib.parse.quote(query)
+    out, errors = [], []
+    try:    # 360（国内引擎，中文检索质量好）
+        page = _fetch("https://www.so.com/s?q=" + q)
+        for s in re.findall(r'<p class="res-desc[^"]*">(.*?)</p>', page, re.S):
+            s = _clean_snip(s)
+            if s:
+                out.append(s)
+    except Exception as e:          # noqa: BLE001
+        errors.append(f"360: {e}")
+    try:    # 必应兜底（可能因风控降级为不相关结果，仍可合并使用）
+        page = _fetch("https://www.bing.com/search?q=" + q)
+        for block in re.findall(r'<li class="b_algo".*?</li>', page, re.S):
+            m = re.search(r"<p[^>]*>(.*?)</p>", block, re.S)
+            if m:
+                s = _clean_snip(m.group(1))
+                if s:
+                    out.append(s)
+    except Exception as e:          # noqa: BLE001
+        errors.append(f"必应: {e}")
+    seen, uniq = set(), []
+    for s in out:
+        if s[:30] not in seen:
+            seen.add(s[:30])
+            uniq.append(s)
+    if not uniq:
+        raise RuntimeError("网络检索不可用：" + "；".join(errors))
+    return uniq[:limit]
 
 
 def extract_json(raw):
@@ -3183,6 +3208,11 @@ class CharacterEditDialog(QDialog):
         self.warn.setStyleSheet(f"color:{C['danger']}; font-size:14px;")
         lay.addWidget(self.warn)
         btns = QHBoxLayout()
+        search_b = QPushButton("🔍 在线搜索人设…")
+        search_b.setStyleSheet(f"border:1px solid {C['line']}; background:{C['surface']};"
+                               f" padding:6px 12px; font-size:14px;")
+        search_b.clicked.connect(self._persona_search)
+        btns.addWidget(search_b)
         btns.addStretch(1)
         cancel = QPushButton("取消")
         cancel.clicked.connect(self.reject)
@@ -3192,6 +3222,24 @@ class CharacterEditDialog(QDialog):
         btns.addWidget(cancel)
         btns.addWidget(ok)
         lay.addLayout(btns)
+
+    def _persona_search(self):
+        """打开在线搜索对话框，生成结果直接回填到本窗口的编辑控件。"""
+        tmp = dict(self.ch)
+        tmp["name"] = self.edits["name"].text().strip()
+        tmp["source"] = self.edits["source"].text().strip()
+        dlg = PersonaSearchDialog(load_config(), tmp, self)
+        if not dlg.exec() or not dlg._data:
+            return
+        d = dlg._data
+        self.persona.setPlainText(str(d.get("persona", "")))
+        if d.get("goal"):
+            self.edits["goal"].setText(str(d["goal"]))
+        if d.get("intent"):
+            self.edits["intent"].setText(str(d["intent"]))
+        if d.get("props"):
+            self.edits["props"].setText("、".join(parse_props(d["props"])))
+        self.warn.setText("已回填搜索结果，确认后点「保存」。")
 
     def _row_label(self, text):
         lbl = QLabel(text)
@@ -3240,7 +3288,7 @@ class CharacterEditDialog(QDialog):
 
 
 class PersonaSearchDialog(QDialog):
-    """联网搜索人设：必应检索 + LLM 生成；搜索失败自动降级为模型知识。"""
+    """联网搜索人设：多引擎检索（360/必应）+ LLM 生成；搜索失败自动降级为模型知识。"""
 
     def __init__(self, cfg, ch, parent=None):
         super().__init__(parent)
@@ -3384,21 +3432,21 @@ class CharacterCard(QFrame):
         self.player_box = QCheckBox()
         self.player_box.setFixedWidth(84)
         self.player_box.setStyleSheet(
-            f"color:{C['primary']}; font-size:13.5px; font-weight:bold;")
+            f"color:{C['accent']}; font-size:14px; font-weight:bold;")
         self.player_box.blockSignals(True)
         self.player_box.setChecked(self.wizard.player_name == ch.get("name"))
-        mark_box(self.player_box, "玩家")
+        self.player_box.setText("✦ 玩家" if self.player_box.isChecked() else "AI")
         self.player_box.blockSignals(False)
         self.player_box.toggled.connect(
             lambda on, ch=ch: self.wizard.set_player(ch["name"] if on else None))
         btns.addWidget(self.player_box)
         # 次要操作两排小按钮，压缩卡片高度
-        for rowtexts in (("编辑", "联网人设", "导出"),
+        for rowtexts in (("编辑", "在线搜索", "导出"),
                          ("↑", "↓", "删除")):
             r = QHBoxLayout()
             r.setSpacing(4)
             for text in rowtexts:
-                fn = {"编辑": self._edit, "联网人设": self._persona,
+                fn = {"编辑": self._edit, "在线搜索": self._persona,
                       "导出": self._export,
                       "↑": lambda: self.wizard.move_char(self.ch, -1),
                       "↓": lambda: self.wizard.move_char(self.ch, 1),
@@ -4586,6 +4634,17 @@ class MainWindow(QMainWindow):
 
 
 def main():
+    # 联网诊断模式：TALE_NETDIAG=1 时运行一次 web_search 并把结果写入 tale_netdiag.txt
+    import os as _os
+    if _os.environ.get("TALE_NETDIAG") == "1":
+        try:
+            r = web_search('"哥伦比娅" 原神 角色 人设 介绍')
+            msg = f"OK {len(r)}\n" + "\n".join(r[:3])
+        except Exception as e:          # noqa: BLE001
+            import traceback
+            msg = f"FAIL {type(e).__name__}: {e}\n{traceback.format_exc()}"
+        Path("tale_netdiag.txt").write_text(msg, encoding="utf-8")
+        return
     app = QApplication(sys.argv)
     app.setStyleSheet(QSS)
     # 窗口/任务栏图标（Windows 任务栏取窗口图标而非 exe 图标资源）
