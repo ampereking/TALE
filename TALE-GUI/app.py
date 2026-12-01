@@ -88,7 +88,7 @@ except Exception:
     eng = None  # 引擎缺失时 GUI 仍可浏览回放
 
 ENG_RATING = {"全年龄": "全年龄向", "U12": "U12", "U18": "U18"}
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.5.1"
 
 FALLBACK = {
     "title": "雪夜听雪居", "round": 87, "max_round": 200,
@@ -4073,38 +4073,60 @@ def build_session(cfg, chars, observer=False, player=None):
 
 # ---------------------------------------------------------------- 主菜单对话框
 class HelpDialog(QDialog):
-    """玩法说明：静态文字。"""
+    """游戏说明：根据 README.md 重写（概述 / 特性 / 配置说明 / 版本许可 / 支持作者 / 版本号）。"""
     TEXT = (
-        "<b>桌上剧团 TALE 是什么</b><br>"
-        "一场由 AI 扮演的多角色即兴剧。你设定场景与角色，角色依据自己的人设、"
-        "价值观与终极目标自主发言、行动，直到达成意图或落幕。<br><br>"
-        "<b>怎么玩</b><br>"
-        "1. 主菜单「开演」进入设置向导：模型服务 → 角色卡 → 场景规则 → 确认开演。<br>"
-        "2. 角色卡页可手动创建角色、联网搜索人设，或导入 / 导出角色文件；"
-        "默认「✓ 仅作为环境旁观」，把某一位勾成「✓ 玩家」即扮演该角色（只能勾一位，"
-        "其余选项自动变为 ✕）。<br>"
-        "3. 对局中随时点「暂停」——暂停菜单立即弹出，当前回合由 AI 走完后引擎才真正停住；"
-        "可插入发言·行动或环境变动（两者已合并为一个输入模式）。<br>"
-        "4. 角色思考 / 行动时，其头像框会放大并高亮：浅蓝「思考中…」= 正在生成，"
-        "金色「行动中」= 正在演绎。<br>"
-        "5. 轮到你的回合时，输入框为空可点「暂时不动」跳过本轮。<br><br>"
-        "<b>结束条件</b><br>"
-        "达到最大轮数、角色全部离场或达成目标、场面停滞等都会触发落幕与总结。<br><br>"
-        "<b>标准文件</b><br>"
-        "· 角色 *.talechar.json（单人）　· 台本 *.taleroster.json（多人）<br>"
-        "· 场景 *.talescene.json　· 模组 *.talemodule.json（场景 + 角色阵容）<br>"
-        "· 存档 saves\\save_*.json　· 回放 saves\\session_*.json 与 测试日志\\*.json"
+        "<b>概述</b><br>"
+        "桌上剧团 TALE（Tabletop AI Live Ensemble）—— 本地运行的多智能体角色扮演引擎。"
+        "预设几位来自游戏 / 动画 / 影视作品的角色，他们各自拥有独立的认知、人设与价值观。"
+        "你给出一场戏的布景，他们便会基于自己的人设自主确定意图、发言与行动，"
+        "并根据彼此的表现持续推进剧情，直至意图达成或场景落幕。"
+        "你可以亲自扮演其中一个角色，也可以只当「环境」旁观，随时暂停、插话、改写世界。<br><br>"
+        "<b>特性</b><br>"
+        "· 本地运行，模型自选：通过 OpenAI 兼容接口接入任意本地或远程 LLM"
+        "（Ollama、vLLM、LM Studio 等），模型与采样参数全部可自行配置。<br>"
+        "· 程序侧权威的世界状态：场景、角色位置、物品、事件流由程序维护（单一事实源），"
+        "LLM 只负责「想」和「说」，不负责「记」和「管」。<br>"
+        "· 主持人仲裁回合节奏：主持人决定谁该开口、环境如何变化，避免多智能体对话失控或冷场。<br>"
+        "· 五段式角色决策流水线：每个角色按「感知 → 意图 → 行动 → 表达 → 反思」完整链路决策，人设前后一致。<br>"
+        "· 玩家随时介入：暂停进程、以角色身份发言、或直接设置环境变动，剧情接着新状态继续。<br>"
+        "· 完整对局体验：开演向导、回合推进、终局复盘、回放观看、存档载入，单局可跑数百轮。<br><br>"
+        "<b>配置说明</b><br>"
+        "在「模型设置」或开演向导的「模型服务」页中配置（存于 config.json）：<br>"
+        "· 接口地址 base_url：LLM 接口地址，如 http://127.0.0.1:11434/v1<br>"
+        "· API Key：本地服务可留空<br>"
+        "· 主模型 main_model：角色推理与表达　· 辅助模型 aux_model：摘要与审查，留空则同主模型<br>"
+        "· 采样温度 temperature　· 结构化输出 structured（需模型支持）　· 思考模式 thinking<br>"
+        "· 单局最大回合数 max_rounds　· 内容分级 rating（全年龄 / U12 / U18）<br><br>"
+        "<b>版本与许可</b><br>"
+        "版本：v" + APP_VERSION + "　·　本项目代码以 MIT License 开源。<br>"
+        "预设角色来自各类游戏 / 动画 / 影视作品，其名称与人设的版权归原作者所有；"
+        "本项目仅提供引擎与玩法框架，不包含任何官方素材。"
+        "内置的演示场景与角色为原创示例，欢迎以此为基础创作你自己的剧目。<br><br>"
+        "<b>下阶段计划</b><br>"
+        "· 角色语音：TTS 朗读对白与主持人环境叙述，配合氛围音效<br>"
+        "· 头像自动生成：按角色人设文生图生成头像，一键填入角色卡<br>"
+        "· 长局记忆升级：向量检索替代按预算截断，长局人设与旧事不失忆<br>"
+        "· 社区模组库：一键导入他人分享的模组与剧本<br>"
+        "· 跨平台打包：macOS / Linux 版本<br><br>"
+        "<b>支持作者</b><br>"
+        "TALE 是业余时间做的开源项目，不设付费功能，也没有广告。"
+        "如果它给你带来了快乐，欢迎请作者喝一杯咖啡 ☕"
     )
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("玩法说明")
-        self.resize(540, 430)
+        self.setWindowTitle("游戏说明")
+        self.resize(640, 560)
         lay = QVBoxLayout(self)
         lbl = QLabel(self.TEXT)
         lbl.setWordWrap(True)
         lbl.setStyleSheet("font-size:15px; line-height:165%;")
-        lay.addWidget(lbl, 1)
+        lbl.setTextFormat(Qt.TextFormat.RichText)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(lbl)
+        lay.addWidget(scroll, 1)
         b = QPushButton("关闭")
         b.setFixedWidth(120)
         b.clicked.connect(self.accept)
@@ -4119,7 +4141,7 @@ class SettingsDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("设置")
+        self.setWindowTitle("模型设置")
         self.resize(660, 580)
         self.cfg = load_config()
         lay = QVBoxLayout(self)
@@ -4362,8 +4384,8 @@ class LaunchScreen(QWidget):
         b3.setMinimumHeight(46)
         b3.clicked.connect(on_load)
         btns.addWidget(b3)
-        for name, slot in (("⚙  设置", self._open_settings),
-                           ("❔  玩法说明", self._open_help),
+        for name, slot in (("⚙  模型设置", self._open_settings),
+                           ("❔  游戏说明", self._open_help),
                            ("⏻  退出游戏", self._quit)):
             b = QPushButton(name)
             b.setMinimumHeight(46)
